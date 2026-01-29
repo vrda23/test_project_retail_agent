@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+.venv/
+ENV/
+
+# Environment
+.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ChromaDB (can be rebuilt)
+retail_agent/data/chroma_db/
+
+# Session logs (local data)
+retail_agent/data/logs/
+retail_agent/data/saved_reports.json
+retail_agent/data/user_preferences.json
+retail_agent/data/system_memory.json
+retail_agent/data/deletion_audit_log.json
+
+# Evaluation reports (local)
+retail_agent/data/eval_report_*.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak

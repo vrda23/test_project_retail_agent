@@ -1,0 +1,474 @@
+# Golden Knowledge Bucket
+# Historical Question → SQL → Analyst Report trios created by human experts
+# Used for RAG to guide the agent in answering similar questions
+
+trios:
+  # === CUSTOMER BEHAVIOR ===
+  - id: "gb_001"
+    category: "customer_behavior"
+    question: "Who are our top 10 customers by total spending?"
+    sql: |
+      SELECT 
+        u.id as customer_id,
+        CONCAT(u.first_name, ' ', u.last_name) as customer_name,
+        u.email,
+        COUNT(DISTINCT oi.order_id) as total_orders,
+        ROUND(SUM(oi.sale_price), 2) as total_spend
+      FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+      JOIN `bigquery-public-data.thelook_ecommerce.users` u ON oi.user_id = u.id
+      WHERE oi.status NOT IN ('Cancelled', 'Returned')
+      GROUP BY u.id, u.first_name, u.last_name, u.email
+      ORDER BY total_spend DESC
+      LIMIT 10
+    analyst_report: |
+      ## Top Customer Analysis
+      
+      This analysis identifies our highest-value customers based on completed purchase history.
+      
+      **Key Insights:**
+      - Top 10 customers represent approximately 2% of our customer base but drive significant revenue
+      - Focus retention efforts on these high-value accounts
+      - Consider VIP loyalty programs for customers exceeding $500 lifetime value
+      
+      **Recommended Actions:**
+      1. Implement personalized outreach for top spenders
+      2. Analyze purchase patterns to predict churn risk
+      3. Create exclusive offers for this segment
+
+  - id: "gb_002"
+    category: "customer_behavior"
+    question: "What is the average order value by customer gender?"
+    sql: |
+      SELECT 
+        u.gender,
+        COUNT(DISTINCT o.order_id) as total_orders,
+        ROUND(AVG(oi.sale_price), 2) as avg_item_price,
+        ROUND(SUM(oi.sale_price) / COUNT(DISTINCT o.order_id), 2) as avg_order_value
+      FROM `bigquery-public-data.thelook_ecommerce.orders` o
+      JOIN `bigquery-public-data.thelook_ecommerce.order_items` oi ON o.order_id = oi.order_id
+      JOIN `bigquery-public-data.thelook_ecommerce.users` u ON o.user_id = u.id
+      WHERE o.status NOT IN ('Cancelled')
+      GROUP BY u.gender
+      ORDER BY avg_order_value DESC
+    analyst_report: |
+      ## Gender-Based Order Value Analysis
+      
+      This report breaks down purchasing behavior by customer gender.
+      
+      **Key Findings:**
+      - Compare average order values between male and female customers
+      - Identify opportunities for targeted marketing campaigns
+      - Understand which gender drives higher per-transaction revenue
+      
+      **Strategic Implications:**
+      - Tailor product recommendations based on gender preferences
+      - Adjust marketing spend allocation accordingly
+
+  - id: "gb_003"
+    category: "customer_behavior"
+    question: "Which countries have the most customers?"
+    sql: |
+      SELECT 
+        country,
+        COUNT(*) as customer_count,
+        ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER(), 2) as percentage
+      FROM `bigquery-public-data.thelook_ecommerce.users`
+      GROUP BY country
+      ORDER BY customer_count DESC
+      LIMIT 15
+    analyst_report: |
+      ## Geographic Customer Distribution
+      
+      Analysis of customer base by country reveals our global market penetration.
+      
+      **Insights:**
+      - Identify primary markets driving customer acquisition
+      - Spot opportunities for expansion in underrepresented regions
+      - Align logistics and marketing strategies with customer concentration
+
+  # === PRODUCT PERFORMANCE ===
+  - id: "gb_004"
+    category: "product_performance"
+    question: "What are the best-selling products by revenue?"
+    sql: |
+      SELECT 
+        p.id as product_id,
+        p.name as product_name,
+        p.category,
+        p.brand,
+        COUNT(*) as units_sold,
+        ROUND(SUM(oi.sale_price), 2) as total_revenue,
+        ROUND(AVG(oi.sale_price), 2) as avg_sale_price
+      FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+      JOIN `bigquery-public-data.thelook_ecommerce.products` p ON oi.product_id = p.id
+      WHERE oi.status NOT IN ('Cancelled', 'Returned')
+      GROUP BY p.id, p.name, p.category, p.brand
+      ORDER BY total_revenue DESC
+      LIMIT 20
+    analyst_report: |
+      ## Best-Selling Products Report
+      
+      Revenue-based ranking of top-performing products.
+      
+      **Analysis:**
+      - Top 20 products by total revenue generated
+      - Mix of high-volume vs high-price items
+      - Category and brand distribution among top sellers
+      
+      **Recommendations:**
+      - Ensure adequate inventory for top performers
+      - Analyze margin contribution alongside revenue
+      - Consider bundling strategies with top sellers
+
+  - id: "gb_005"
+    category: "product_performance"
+    question: "Which product categories generate the most revenue?"
+    sql: |
+      SELECT 
+        p.category,
+        COUNT(DISTINCT p.id) as product_count,
+        COUNT(*) as units_sold,
+        ROUND(SUM(oi.sale_price), 2) as total_revenue,
+        ROUND(AVG(oi.sale_price), 2) as avg_price
+      FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+      JOIN `bigquery-public-data.thelook_ecommerce.products` p ON oi.product_id = p.id
+      WHERE oi.status NOT IN ('Cancelled', 'Returned')
+      GROUP BY p.category
+      ORDER BY total_revenue DESC
+    analyst_report: |
+      ## Category Revenue Analysis
+      
+      Breakdown of revenue by product category.
+      
+      **Key Metrics:**
+      - Total revenue contribution by category
+      - Average selling price per category
+      - Units sold indicating demand volume
+      
+      **Strategic Value:**
+      - Identify categories to prioritize for inventory investment
+      - Spot underperforming categories for potential discontinuation
+      - Guide merchandising and promotional focus
+
+  - id: "gb_006"
+    category: "product_performance"
+    question: "Which brands have the highest return rates?"
+    sql: |
+      SELECT 
+        p.brand,
+        COUNT(*) as total_items,
+        SUM(CASE WHEN oi.status = 'Returned' THEN 1 ELSE 0 END) as returned_items,
+        ROUND(SUM(CASE WHEN oi.status = 'Returned' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) as return_rate
+      FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+      JOIN `bigquery-public-data.thelook_ecommerce.products` p ON oi.product_id = p.id
+      GROUP BY p.brand
+      HAVING COUNT(*) >= 100
+      ORDER BY return_rate DESC
+      LIMIT 15
+    analyst_report: |
+      ## Brand Return Rate Analysis
+      
+      Identifies brands with quality or fit issues based on return patterns.
+      
+      **Warning Signs:**
+      - Brands with >15% return rate need quality review
+      - High returns impact profitability and customer satisfaction
+      
+      **Action Items:**
+      - Investigate product descriptions for accuracy
+      - Review sizing guides for apparel brands
+      - Consider supplier quality discussions
+
+  # === TIME-BASED METRICS ===
+  - id: "gb_007"
+    category: "time_metrics"
+    question: "What is the monthly revenue trend for the past year?"
+    sql: |
+      SELECT 
+        FORMAT_TIMESTAMP('%Y-%m', oi.created_at) as month,
+        COUNT(DISTINCT oi.order_id) as total_orders,
+        COUNT(*) as items_sold,
+        ROUND(SUM(oi.sale_price), 2) as total_revenue
+      FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+      WHERE oi.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 12 MONTH)
+        AND oi.status NOT IN ('Cancelled')
+      GROUP BY month
+      ORDER BY month DESC
+    analyst_report: |
+      ## Monthly Revenue Trend Analysis
+      
+      12-month revenue trajectory showing business momentum.
+      
+      **Trend Analysis:**
+      - Month-over-month growth/decline patterns
+      - Seasonal peaks and troughs
+      - Order volume vs revenue correlation
+      
+      **Business Planning:**
+      - Use trends for forecasting
+      - Identify promotional impact periods
+      - Plan inventory based on seasonal patterns
+
+  - id: "gb_008"
+    category: "time_metrics"
+    question: "What day of the week has the highest sales?"
+    sql: |
+      SELECT 
+        FORMAT_TIMESTAMP('%A', oi.created_at) as day_of_week,
+        EXTRACT(DAYOFWEEK FROM oi.created_at) as day_num,
+        COUNT(*) as items_sold,
+        ROUND(SUM(oi.sale_price), 2) as total_revenue
+      FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+      WHERE oi.status NOT IN ('Cancelled')
+      GROUP BY day_of_week, day_num
+      ORDER BY day_num
+    analyst_report: |
+      ## Day-of-Week Sales Pattern
+      
+      Understanding when customers prefer to shop.
+      
+      **Operational Insights:**
+      - Peak shopping days for staffing decisions
+      - Best days for promotional campaigns
+      - Customer service capacity planning
+
+  - id: "gb_009"
+    category: "time_metrics"
+    question: "How has customer acquisition changed over time?"
+    sql: |
+      SELECT 
+        FORMAT_TIMESTAMP('%Y-%m', created_at) as month,
+        COUNT(*) as new_customers,
+        traffic_source,
+        COUNT(*) as customers_by_source
+      FROM `bigquery-public-data.thelook_ecommerce.users`
+      WHERE created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 MONTH)
+      GROUP BY month, traffic_source
+      ORDER BY month DESC, customers_by_source DESC
+    analyst_report: |
+      ## Customer Acquisition Trends
+      
+      Analysis of how we're acquiring new customers over time.
+      
+      **Channel Performance:**
+      - Breakdown by traffic source (Search, Display, Email, etc.)
+      - Identify most effective acquisition channels
+      - Track marketing ROI by channel
+
+  # === OPERATIONAL METRICS ===
+  - id: "gb_010"
+    category: "operations"
+    question: "What is the order status distribution?"
+    sql: |
+      SELECT 
+        status,
+        COUNT(*) as order_count,
+        ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER(), 2) as percentage
+      FROM `bigquery-public-data.thelook_ecommerce.orders`
+      GROUP BY status
+      ORDER BY order_count DESC
+    analyst_report: |
+      ## Order Status Distribution
+      
+      Current state of all orders in the system.
+      
+      **Status Breakdown:**
+      - Completed vs Processing vs Shipped percentages
+      - Cancellation and return rates
+      - Operational efficiency indicators
+      
+      **Health Check:**
+      - High processing percentage may indicate fulfillment bottlenecks
+      - Monitor return rates for quality issues
+
+  - id: "gb_011"
+    category: "operations"
+    question: "What is the average fulfillment time for orders?"
+    sql: |
+      SELECT 
+        ROUND(AVG(TIMESTAMP_DIFF(shipped_at, created_at, HOUR)), 2) as avg_hours_to_ship,
+        ROUND(AVG(TIMESTAMP_DIFF(delivered_at, shipped_at, HOUR)), 2) as avg_hours_to_deliver,
+        ROUND(AVG(TIMESTAMP_DIFF(delivered_at, created_at, HOUR)), 2) as avg_total_fulfillment_hours
+      FROM `bigquery-public-data.thelook_ecommerce.orders`
+      WHERE shipped_at IS NOT NULL 
+        AND delivered_at IS NOT NULL
+        AND status = 'Complete'
+    analyst_report: |
+      ## Fulfillment Time Analysis
+      
+      End-to-end order fulfillment performance metrics.
+      
+      **SLA Monitoring:**
+      - Time from order to shipment
+      - Transit time to delivery
+      - Total customer wait time
+      
+      **Improvement Opportunities:**
+      - Benchmark against industry standards
+      - Identify bottlenecks in fulfillment chain
+
+  # === COMPLEX ANALYTICAL QUESTIONS ===
+  - id: "gb_012"
+    category: "advanced_analysis"
+    question: "Which customers haven't ordered in the last 6 months but were previously active?"
+    sql: |
+      WITH customer_activity AS (
+        SELECT 
+          user_id,
+          MAX(created_at) as last_order_date,
+          COUNT(*) as total_orders,
+          SUM(sale_price) as lifetime_value
+        FROM `bigquery-public-data.thelook_ecommerce.order_items`
+        WHERE status NOT IN ('Cancelled')
+        GROUP BY user_id
+      )
+      SELECT 
+        u.id,
+        u.first_name,
+        u.last_name,
+        u.email,
+        ca.last_order_date,
+        ca.total_orders,
+        ROUND(ca.lifetime_value, 2) as lifetime_value
+      FROM customer_activity ca
+      JOIN `bigquery-public-data.thelook_ecommerce.users` u ON ca.user_id = u.id
+      WHERE ca.last_order_date < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 6 MONTH)
+        AND ca.total_orders >= 2
+      ORDER BY ca.lifetime_value DESC
+      LIMIT 50
+    analyst_report: |
+      ## Churned Customer Identification
+      
+      High-value customers at risk who haven't purchased recently.
+      
+      **Churn Criteria:**
+      - No orders in last 6 months
+      - Previously made at least 2 purchases
+      - Sorted by lifetime value (prioritize win-back efforts)
+      
+      **Re-engagement Strategy:**
+      - Personalized win-back email campaigns
+      - Special discount offers for return purchase
+      - Survey to understand churn reasons
+
+  - id: "gb_013"
+    category: "advanced_analysis"
+    question: "What is the customer cohort retention analysis?"
+    sql: |
+      WITH first_purchase AS (
+        SELECT 
+          user_id,
+          DATE_TRUNC(MIN(created_at), MONTH) as cohort_month
+        FROM `bigquery-public-data.thelook_ecommerce.order_items`
+        GROUP BY user_id
+      ),
+      monthly_activity AS (
+        SELECT 
+          oi.user_id,
+          DATE_TRUNC(oi.created_at, MONTH) as activity_month
+        FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+        GROUP BY oi.user_id, DATE_TRUNC(oi.created_at, MONTH)
+      )
+      SELECT 
+        fp.cohort_month,
+        DATE_DIFF(ma.activity_month, fp.cohort_month, MONTH) as months_since_first,
+        COUNT(DISTINCT ma.user_id) as active_customers
+      FROM first_purchase fp
+      JOIN monthly_activity ma ON fp.user_id = ma.user_id
+      WHERE fp.cohort_month >= DATE_SUB(CURRENT_DATE(), INTERVAL 12 MONTH)
+      GROUP BY fp.cohort_month, months_since_first
+      ORDER BY fp.cohort_month, months_since_first
+    analyst_report: |
+      ## Cohort Retention Analysis
+      
+      Tracks customer retention by acquisition month cohort.
+      
+      **Reading the Data:**
+      - Each row shows how many customers from a cohort are still active
+      - months_since_first = 0 is the acquisition month
+      - Decreasing counts show natural churn over time
+      
+      **Retention Benchmarks:**
+      - Month 1 retention above 30% is healthy
+      - Long-term retention indicates product-market fit
+
+  - id: "gb_014"
+    category: "advanced_analysis"
+    question: "What products are frequently bought together?"
+    sql: |
+      WITH order_products AS (
+        SELECT 
+          order_id,
+          ARRAY_AGG(product_id) as products
+        FROM `bigquery-public-data.thelook_ecommerce.order_items`
+        WHERE status NOT IN ('Cancelled', 'Returned')
+        GROUP BY order_id
+        HAVING COUNT(*) >= 2
+      )
+      SELECT 
+        p1.name as product_1,
+        p2.name as product_2,
+        COUNT(*) as times_bought_together
+      FROM `bigquery-public-data.thelook_ecommerce.order_items` oi1
+      JOIN `bigquery-public-data.thelook_ecommerce.order_items` oi2 
+        ON oi1.order_id = oi2.order_id AND oi1.product_id < oi2.product_id
+      JOIN `bigquery-public-data.thelook_ecommerce.products` p1 ON oi1.product_id = p1.id
+      JOIN `bigquery-public-data.thelook_ecommerce.products` p2 ON oi2.product_id = p2.id
+      GROUP BY p1.name, p2.name
+      HAVING COUNT(*) >= 5
+      ORDER BY times_bought_together DESC
+      LIMIT 20
+    analyst_report: |
+      ## Market Basket Analysis
+      
+      Products frequently purchased together in the same order.
+      
+      **Applications:**
+      - Product bundling opportunities
+      - Cross-sell recommendations
+      - Store/website layout optimization
+      
+      **Implementation:**
+      - "Customers also bought" recommendations
+      - Bundle discounts for complementary products
+
+  - id: "gb_015"
+    category: "database_structure"
+    question: "What tables are available and what do they contain?"
+    sql: |
+      -- This is a metadata query - returns table information
+      SELECT 
+        table_name,
+        CASE table_name
+          WHEN 'orders' THEN 'Customer order information with status and timestamps'
+          WHEN 'order_items' THEN 'Individual line items within orders with pricing'
+          WHEN 'products' THEN 'Product catalog with categories, brands, and pricing'
+          WHEN 'users' THEN 'Customer demographics and location information'
+        END as description
+      FROM (
+        SELECT 'orders' as table_name UNION ALL
+        SELECT 'order_items' UNION ALL
+        SELECT 'products' UNION ALL
+        SELECT 'users'
+      )
+    analyst_report: |
+      ## Database Schema Overview
+      
+      The thelook_ecommerce dataset contains four main tables:
+      
+      **orders**: Master order records
+      - order_id, user_id, status, timestamps (created, shipped, delivered, returned)
+      
+      **order_items**: Line-item details
+      - Links orders to products with sale_price
+      
+      **products**: Product catalog
+      - Product details, categories, brands, pricing
+      
+      **users**: Customer information
+      - Demographics, location, acquisition source
+      
+      **Key Relationships:**
+      - orders.user_id → users.id
+      - order_items.order_id → orders.order_id
+      - order_items.product_id → products.id
